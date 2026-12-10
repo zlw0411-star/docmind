@@ -1,13 +1,13 @@
-# 使用本地 Magpie 统一网关的配置：--spring.profiles.active=magpie
-# 默认连接 127.0.0.1:3425，可通过 MAGPIE_MODEL 环境变量切换模型
+# 可选本地 OpenAI 兼容网关配置（例如 Ollama / vLLM / OneAPI）：--spring.profiles.active=magpie
+# 通过环境变量 LOCAL_GATEWAY_URL / LOCAL_GATEWAY_API_KEY / LOCAL_GATEWAY_MODEL 覆盖
 spring:
   ai:
     openai:
-      base-url: http://127.0.0.1:3425
-      api-key: magpie
+      base-url: ${LOCAL_GATEWAY_URL:http://127.0.0.1:11434/v1}
+      api-key: ${LOCAL_GATEWAY_API_KEY:local-dev}
       chat:
         options:
-          model: ${MAGPIE_MODEL:workbuddy/deepseek-v4.1-flash}
+          model: ${LOCAL_GATEWAY_MODEL:qwen2.5:7b}
           temperature: 0.7
 
 docmind:

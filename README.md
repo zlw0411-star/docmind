@@ -42,13 +42,13 @@
 
 ## 快速开始
 1. 在阿里云百炼获取 API-KEY
-2. 设置环境变量并启动：
+2. 在项目根目录设置环境变量并启动：
    ```powershell
    $env:DASHSCOPE_API_KEY = "sk-你的key"
-   cd D:\workspace\docmind
-   mvn -s settings.xml package
+   mvn package
    java -jar target\docmind-0.0.1-SNAPSHOT.jar
    ```
+   > 若本地网络访问 Maven Central 较慢，可附加 `-s settings.xml` 使用镜像。
 3. 浏览器打开 <http://localhost:8080>：
    - 左侧上传简历、粘贴目标岗位 JD（立即显示关键词匹配度）
    - 点击顶部 **🔍 深度剖析简历** / **🎯 JD 匹配与简历定制** / **🎙️ 开始模拟面试** 体验完整 Agent 工作流
@@ -69,3 +69,14 @@ java -jar target\docmind-0.0.1-SNAPSHOT.jar --spring.profiles.active=pgvector
 - `POST   /api/chat/stream`：Agent 结构化 SSE 流式对话（`tool_start` / `tool_end` / `token` / `done`）
 - `POST   /api/ingest`：上传补充知识库资料（面经/八股文/文档）
 - `GET    /api/search?q=`：独立调试混合检索 + Rerank 效果
+
+## 离线检索评测与 CI 验证
+项目内置 `RetrievalEvaluationTest`（12 篇技术/求职语料 × 10 组语义改写与精确术语查询），离线验证单路召回与混合 RRF 融合效果：
+
+| 检索策略 | Recall@4 | MRR | 说明 |
+| --- | --- | --- | --- |
+| 纯向量检索（Vector Only） | 0.50 | 0.500 | 语义泛化强，但精确参数/缩写易漂移 |
+| 纯 BM25 检索（中文单字+二元组） | 0.90 | 0.783 | 精确字面命中高，纯语义改写易漏召回 |
+| **混合 RRF 融合（Vector + BM25）** | **1.00** | **0.708** | **Recall@4 提升至 100%**，再交由 `gte-rerank-v2` 精排提升 Top-1 精度 |
+
+GitHub Actions（`.github/workflows/ci.yml`）在每次 push/PR 自动执行 `mvn -B test` 与 `-Ppgvector` 编译校验。
