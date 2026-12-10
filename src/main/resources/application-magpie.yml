@@ -1,0 +1,15 @@
+# 使用本地 Magpie 统一网关的配置：--spring.profiles.active=magpie
+# 默认连接 127.0.0.1:3425，可通过 MAGPIE_MODEL 环境变量切换模型
+spring:
+  ai:
+    openai:
+      base-url: http://127.0.0.1:3425
+      api-key: magpie
+      chat:
+        options:
+          model: ${MAGPIE_MODEL:workbuddy/deepseek-v4.1-flash}
+          temperature: 0.7
+
+docmind:
+  rerank:
+    enabled: false

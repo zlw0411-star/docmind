@@ -1,0 +1,40 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: docmind
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+  ai:
+    openai:
+      # 阿里云百炼 DashScope 的 OpenAI 兼容端点
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      # 从环境变量读取，运行前设置 DASHSCOPE_API_KEY
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: qwen-plus
+          temperature: 0.7
+      embedding:
+        options:
+          model: text-embedding-v3
+
+# 检索 & 重排参数（可调，用于演示调优）
+docmind:
+  retrieval:
+    vector-top-k: 20      # 向量召回数量
+    bm25-top-k: 20        # BM25 关键词召回数量
+    fusion-top-k: 8       # RRF 融合后送给 rerank 的候选数
+    rerank-top-k: 4       # 最终进入上下文的片段数
+  rerank:
+    enabled: true
+    model: gte-rerank-v2
+    url: https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
+
+logging:
+  level:
+    org.springframework.ai: INFO
+    com.example.docmind: INFO

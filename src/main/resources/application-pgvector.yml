@@ -1,0 +1,16 @@
+# 使用 pgvector 时的配置：--spring.profiles.active=pgvector
+# 需要先启动 Postgres(pgvector)：docker compose up -d db
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/docmind
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+  ai:
+    vectorstore:
+      pgvector:
+        initialize-schema: true
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1024
+        table-name: vector_store
