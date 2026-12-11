@@ -10,7 +10,7 @@ RUN mvn -B -DskipTests package
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 ENV TZ=Asia/Shanghai
-ENV JAVA_OPTS="-Xms160m -Xmx320m -XX:+UseSerialGC -Djava.security.egd=file:/dev/./urandom"
+ENV JAVA_OPTS="-Xms160m -Xmx320m -XX:+UseSerialGC -Djdk.httpclient.keepalive.timeout=15 -Djava.security.egd=file:/dev/./urandom"
 COPY --from=builder /build/target/*.jar app.jar
 RUN mkdir -p /app/data
 VOLUME ["/app/data"]
