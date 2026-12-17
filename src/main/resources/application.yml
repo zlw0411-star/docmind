@@ -33,6 +33,7 @@ docmind:
     enabled: true
     model: gte-rerank-v2
     url: https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
+    timeout-seconds: 6
 
 logging:
   level:

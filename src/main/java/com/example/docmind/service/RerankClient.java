@@ -1,5 +1,7 @@
 package com.example.docmind.service;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,34 +11,55 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
  * 调用阿里云百炼 DashScope 的文本重排接口（gte-rerank-v2），对融合后的候选做精排。
- * 无 key 或调用失败时自动降级为原始顺序，不影响主流程。
+ * 使用独立 HTTP/1.1 + 短超时客户端（默认 6 秒），无 key、超时或调用失败时快速降级为 RRF 融合顺序，不阻塞主链路。
  */
 @Component
 public class RerankClient {
 
     private static final Logger log = LoggerFactory.getLogger(RerankClient.class);
+    private static final String DEFAULT_URL = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank";
+    private static final String DEFAULT_MODEL = "gte-rerank-v2";
 
-    @Value("${spring.ai.openai.api-key:}")
-    private String apiKey;
-
-    @Value("${docmind.rerank.url:https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}")
-    private String url;
-
-    @Value("${docmind.rerank.model:gte-rerank-v2}")
-    private String model;
-
-    @Value("${docmind.rerank.enabled:true}")
-    private boolean enabled;
-
-    private final RestClient rest = RestClient.create();
+    private final String apiKey;
+    private final String url;
+    private final String model;
+    private final boolean enabled;
+    private final RestClient rest;
     private final ObjectMapper mapper = new ObjectMapper();
+
+    public RerankClient() {
+        this("", DEFAULT_URL, DEFAULT_MODEL, false, 6);
+    }
+
+    @Autowired
+    public RerankClient(
+            @Value("${spring.ai.openai.api-key:}") String apiKey,
+            @Value("${docmind.rerank.url:" + DEFAULT_URL + "}") String url,
+            @Value("${docmind.rerank.model:" + DEFAULT_MODEL + "}") String model,
+            @Value("${docmind.rerank.enabled:true}") boolean enabled,
+            @Value("${docmind.rerank.timeout-seconds:6}") int timeoutSeconds) {
+        this.apiKey = apiKey;
+        this.url = url;
+        this.model = model;
+        this.enabled = enabled;
+        int safeTimeout = Math.max(1, timeoutSeconds);
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(Math.min(5, safeTimeout)))
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(Duration.ofSeconds(safeTimeout));
+        this.rest = RestClient.builder().requestFactory(factory).build();
+    }
 
     /**
      * @return 按相关度从高到低排列的下标列表（对应入参 docs）

@@ -35,6 +35,21 @@ class RetrievalAndStoreTest {
         double[] enScores = index.scoreAll("DashScope");
         assertTrue(enScores[2] > 0);
         assertEquals(0.0, enScores[0]);
+        assertEquals(3, index.documentCount());
+        assertTrue(index.vocabularySize() > 10);
+    }
+
+    @Test
+    void rerankClientShouldFailFastToIdentityOrderOnUnreachableEndpoint() {
+        RerankClient client = new RerankClient(
+                "sk-test-key",
+                "http://127.0.0.1:1/unreachable-rerank",
+                "gte-rerank-v2",
+                true,
+                1
+        );
+        List<Integer> order = client.rerank("Redis 缓存", List.of("文档A", "文档B", "文档C"), 2);
+        assertEquals(List.of(0, 1), order);
     }
 
     @Test
