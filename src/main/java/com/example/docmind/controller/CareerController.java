@@ -3,6 +3,7 @@ package com.example.docmind.controller;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import com.example.docmind.model.ResumeRecord;
 import com.example.docmind.model.TargetJd;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,11 +28,13 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * 简历管理、目标岗位 JD 管理与即时关键词匹配接口。
+ * 简历管理、目标岗位 JD 管理与即时关键词匹配接口（支持 X-DocMind-Session 会话隔离）。
  */
 @RestController
 @RequestMapping("/api")
 public class CareerController {
+
+    public static final String SESSION_HEADER = "X-DocMind-Session";
 
     private final IngestService ingestService;
     private final ResumeStore resumeStore;
@@ -48,10 +52,13 @@ public class CareerController {
     }
 
     @PostMapping(value = "/resumes/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Map<String, Object> uploadResume(@RequestParam("file") MultipartFile file) throws Exception {
+    public Map<String, Object> uploadResume(
+            @RequestParam("file") MultipartFile file,
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) throws Exception {
         if (file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "上传文件不能为空");
         }
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
         String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "resume.txt";
         Resource resource = new ByteArrayResource(file.getBytes()) {
             @Override
@@ -59,28 +66,36 @@ public class CareerController {
                 return filename;
             }
         };
-        IngestService.IngestResult result = ingestService.ingestWithText(resource);
+        IngestService.IngestResult result = ingestService.ingestWithText(resource, ownerId);
         if (result.fullText().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "未能从文件中提取到文本内容，请确认文件不是纯图片扫描件");
         }
-        ResumeRecord record = resumeStore.saveResume(filename, result.fullText(), result.chunks());
+        ResumeRecord record = resumeStore.saveResume(ownerId, filename, result.fullText(), result.chunks());
         return toSummary(record);
     }
 
     @GetMapping("/resumes")
-    public List<Map<String, Object>> listResumes() {
-        return resumeStore.listResumes().stream().map(this::toSummary).toList();
+    public List<Map<String, Object>> listResumes(
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
+        return resumeStore.listResumes(ownerId).stream().map(this::toSummary).toList();
     }
 
     @DeleteMapping("/resumes/{id}")
-    public Map<String, Object> deleteResume(@PathVariable String id) {
-        boolean deleted = resumeStore.deleteResume(id);
-        return Map.of("deleted", deleted, "id", id);
+    public Map<String, Object> deleteResume(
+            @PathVariable String id,
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
+        Optional<ResumeRecord> removed = resumeStore.removeResume(ownerId, id);
+        removed.ifPresent(r -> ingestService.deleteBySource(ownerId, r.filename()));
+        return Map.of("deleted", removed.isPresent(), "id", id);
     }
 
     @GetMapping("/jd")
-    public Map<String, Object> getTargetJd() {
-        return resumeStore.getTargetJd()
+    public Map<String, Object> getTargetJd(
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
+        return resumeStore.getTargetJd(ownerId)
                 .map(jd -> Map.<String, Object>of(
                         "exists", true,
                         "title", jd.title(),
@@ -93,18 +108,24 @@ public class CareerController {
     public record SaveJdRequest(String title, String content) {}
 
     @PostMapping("/jd")
-    public TargetJd saveTargetJd(@RequestBody SaveJdRequest req) {
+    public TargetJd saveTargetJd(
+            @RequestBody SaveJdRequest req,
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) {
         if (req.content() == null || req.content().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "岗位 JD 内容不能为空");
         }
-        return resumeStore.saveTargetJd(req.title(), req.content());
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
+        return resumeStore.saveTargetJd(ownerId, req.title(), req.content());
     }
 
     @GetMapping("/jd/match")
-    public Map<String, Object> matchResumeWithJd(@RequestParam(value = "resumeId", required = false) String resumeId) {
-        ResumeRecord resume = resumeStore.getResume(resumeId)
+    public Map<String, Object> matchResumeWithJd(
+            @RequestParam(value = "resumeId", required = false) String resumeId,
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
+        ResumeRecord resume = resumeStore.getResume(ownerId, resumeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先上传简历"));
-        TargetJd jd = resumeStore.getTargetJd()
+        TargetJd jd = resumeStore.getTargetJd(ownerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先保存目标岗位 JD"));
 
         JdMatchService.MatchReport report = jdMatchService.analyze(resume.content(), jd.content());
@@ -128,7 +149,9 @@ public class CareerController {
      * 一键载入内置示例简历与目标 JD，方便面试演示或首次零准备体验。
      */
     @PostMapping("/demo/load")
-    public Map<String, Object> loadDemoData() {
+    public Map<String, Object> loadDemoData(
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
         String sampleResume = """
                 林墨 | Java 后端 / AI 应用开发工程师（3年经验）
                 邮箱：linmo@example.com | 坐标：杭州
@@ -172,9 +195,9 @@ public class CareerController {
                 return "示例简历-林墨-Java与AI开发.md";
             }
         };
-        IngestService.IngestResult ingested = ingestService.ingestWithText(res);
-        ResumeRecord record = resumeStore.saveResume("示例简历-林墨-Java与AI开发.md", ingested.fullText(), ingested.chunks());
-        TargetJd jd = resumeStore.saveTargetJd(sampleJdTitle, sampleJd);
+        IngestService.IngestResult ingested = ingestService.ingestWithText(res, ownerId);
+        ResumeRecord record = resumeStore.saveResume(ownerId, "示例简历-林墨-Java与AI开发.md", ingested.fullText(), ingested.chunks());
+        TargetJd jd = resumeStore.saveTargetJd(ownerId, sampleJdTitle, sampleJd);
         return Map.of("resume", toSummary(record), "jd", jd);
     }
 

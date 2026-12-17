@@ -35,10 +35,19 @@ public class IngestService {
     public record IngestResult(String fullText, int chunks) {}
 
     public int ingest(Resource resource) {
-        return ingestWithText(resource).chunks();
+        return ingestWithText(resource, "default").chunks();
+    }
+
+    public int ingest(Resource resource, String ownerId) {
+        return ingestWithText(resource, ownerId).chunks();
     }
 
     public IngestResult ingestWithText(Resource resource) {
+        return ingestWithText(resource, "default");
+    }
+
+    public IngestResult ingestWithText(Resource resource, String ownerId) {
+        String resolvedOwner = (ownerId == null || ownerId.isBlank()) ? "default" : ownerId;
         TikaDocumentReader reader = new TikaDocumentReader(resource);
         List<Document> documents = reader.get();
         StringBuilder fullText = new StringBuilder();
@@ -52,12 +61,17 @@ public class IngestService {
         }
         String filename = resource.getFilename();
         List<Document> chunks = splitter.apply(documents);
-        if (filename != null && !filename.isBlank()) {
-            for (Document chunk : chunks) {
+        for (Document chunk : chunks) {
+            if (filename != null && !filename.isBlank()) {
                 chunk.getMetadata().putIfAbsent("source", filename);
             }
+            chunk.getMetadata().put("owner", resolvedOwner);
         }
         if (!chunks.isEmpty()) {
+            // 同名文件覆盖入库时先清理旧切片，避免 BM25 与向量库重复堆积
+            if (filename != null && !filename.isBlank()) {
+                deleteBySource(resolvedOwner, filename);
+            }
             try {
                 vectorStore.add(chunks);
                 vectorStorePersistence.save();
@@ -67,5 +81,23 @@ public class IngestService {
             documentStore.addAll(chunks);
         }
         return new IngestResult(fullText.toString(), chunks.size());
+    }
+
+    /**
+     * 同步删除指定会话与来源文件在 BM25 与向量库中的全部切片，避免删除简历后残留幽灵数据。
+     */
+    public void deleteBySource(String ownerId, String source) {
+        if (source == null || source.isBlank()) {
+            return;
+        }
+        List<String> removedIds = documentStore.removeBySource(ownerId, source);
+        if (!removedIds.isEmpty()) {
+            try {
+                vectorStore.delete(removedIds);
+                vectorStorePersistence.save();
+            } catch (Exception e) {
+                log.warn("向量库删除旧切片失败（source={}）: {}", source, e.toString());
+            }
+        }
     }
 }

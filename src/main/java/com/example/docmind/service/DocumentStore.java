@@ -52,10 +52,15 @@ public class DocumentStore {
                 List<Map<String, Object>> list = mapper.readValue(file.toFile(), new TypeReference<>() {});
                 documents.clear();
                 for (Map<String, Object> m : list) {
+                    String id = (String) m.get("id");
                     String text = (String) m.get("text");
                     @SuppressWarnings("unchecked")
                     Map<String, Object> meta = (Map<String, Object>) m.getOrDefault("metadata", new LinkedHashMap<>());
-                    documents.add(new Document(text, meta));
+                    if (id != null && !id.isBlank()) {
+                        documents.add(new Document(id, text, meta));
+                    } else {
+                        documents.add(new Document(text, meta));
+                    }
                 }
                 rebuild();
                 log.info("DocumentStore 载入 {} 个切片", documents.size());
@@ -71,6 +76,38 @@ public class DocumentStore {
         persist();
     }
 
+    /**
+     * 按 owner 与 source 移除对应切片并返回已移除的文档 ID 列表，供向量库同步删除。
+     */
+    public synchronized List<String> removeBySource(String ownerId, String source) {
+        if (source == null || source.isBlank()) {
+            return List.of();
+        }
+        String targetOwner = (ownerId == null || ownerId.isBlank()) ? "default" : ownerId;
+        List<String> removedIds = new ArrayList<>();
+        boolean removedAny = documents.removeIf(doc -> {
+            Object docSource = doc.getMetadata().get("source");
+            if (!source.equals(docSource)) {
+                return false;
+            }
+            Object docOwnerObj = doc.getMetadata().get("owner");
+            String docOwner = (docOwnerObj == null || String.valueOf(docOwnerObj).isBlank())
+                    ? "default" : String.valueOf(docOwnerObj);
+            if (!targetOwner.equals(docOwner)) {
+                return false;
+            }
+            if (doc.getId() != null && !doc.getId().isBlank()) {
+                removedIds.add(doc.getId());
+            }
+            return true;
+        });
+        if (removedAny) {
+            rebuild();
+            persist();
+        }
+        return removedIds;
+    }
+
     public synchronized void rebuild() {
         List<Document> copy = List.copyOf(documents);
         Bm25Index nextIndex = new Bm25Index();
@@ -80,11 +117,16 @@ public class DocumentStore {
 
     /** BM25 关键词检索，返回按得分降序的文档。 */
     public List<Document> search(String query, int topK) {
+        return search(query, topK, null);
+    }
+
+    /** 按会话 owner 隔离的 BM25 关键词检索（ownerId 为空时不过滤）。 */
+    public List<Document> search(String query, int topK, String ownerId) {
         IndexSnapshot current = this.snapshot;
         double[] scores = current.bm25().scoreAll(query);
         List<Integer> indices = new ArrayList<>();
         for (int i = 0; i < scores.length; i++) {
-            if (scores[i] > 0) {
+            if (scores[i] > 0 && matchesOwner(current.docs().get(i), ownerId)) {
                 indices.add(i);
             }
         }
@@ -94,6 +136,17 @@ public class DocumentStore {
             result.add(current.docs().get(indices.get(i)));
         }
         return result;
+    }
+
+    public static boolean matchesOwner(Document doc, String ownerId) {
+        if (ownerId == null || ownerId.isBlank()) {
+            return true;
+        }
+        Object docOwnerObj = doc.getMetadata().get("owner");
+        if (docOwnerObj == null || String.valueOf(docOwnerObj).isBlank()) {
+            return "default".equals(ownerId);
+        }
+        return ownerId.equals(String.valueOf(docOwnerObj));
     }
 
     public List<Document> all() {
@@ -112,6 +165,7 @@ public class DocumentStore {
             List<Map<String, Object>> out = new ArrayList<>();
             for (Document d : documents) {
                 Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", d.getId());
                 m.put("text", d.getText());
                 m.put("metadata", d.getMetadata());
                 out.add(m);

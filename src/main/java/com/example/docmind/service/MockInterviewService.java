@@ -34,6 +34,7 @@ public class MockInterviewService {
         private final String resumeId;
         private final int maxRounds;
         private final String startedAt;
+        private volatile long lastTouchedAt;
         private boolean active;
         private final List<InterviewTurn> turns = new ArrayList<>();
 
@@ -43,6 +44,7 @@ public class MockInterviewService {
             this.resumeId = resumeId;
             this.maxRounds = Math.max(1, Math.min(maxRounds, 10));
             this.startedAt = LocalDateTime.now().format(FMT);
+            this.lastTouchedAt = System.currentTimeMillis();
             this.active = true;
         }
 
@@ -51,11 +53,14 @@ public class MockInterviewService {
         public String getResumeId() { return resumeId; }
         public int getMaxRounds() { return maxRounds; }
         public String getStartedAt() { return startedAt; }
+        public long getLastTouchedAt() { return lastTouchedAt; }
+        public void touch() { this.lastTouchedAt = System.currentTimeMillis(); }
         public synchronized boolean isActive() { return active; }
-        public synchronized void finish() { this.active = false; }
+        public synchronized void finish() { this.active = false; touch(); }
 
         public synchronized InterviewTurn addTurn(String dimension, String question, String candidateSummary,
                                                   int score, String feedback) {
+            touch();
             int clampedScore = Math.max(1, Math.min(score, 10));
             InterviewTurn turn = new InterviewTurn(
                     turns.size() + 1,
@@ -84,9 +89,13 @@ public class MockInterviewService {
         }
     }
 
+    private static final long SESSION_TTL_MS = 24L * 60 * 60 * 1000;
+    private static final int MAX_SESSIONS = 500;
+
     private final Map<String, InterviewSession> sessions = new ConcurrentHashMap<>();
 
     public InterviewSession startSession(String conversationId, String targetRole, String resumeId, int maxRounds) {
+        evictExpiredSessions();
         String role = (targetRole == null || targetRole.isBlank()) ? "目标研发岗位" : targetRole.trim();
         int rounds = maxRounds <= 0 ? 5 : maxRounds;
         InterviewSession session = new InterviewSession(conversationId, role, resumeId, rounds);
@@ -96,13 +105,19 @@ public class MockInterviewService {
 
     public InterviewTurn recordTurn(String conversationId, String dimension, String question,
                                     String candidateSummary, int score, String feedback) {
+        evictExpiredSessions();
         InterviewSession session = sessions.computeIfAbsent(
                 conversationId, id -> new InterviewSession(id, "目标研发岗位", "", 5));
         return session.addTurn(dimension, question, candidateSummary, score, feedback);
     }
 
     public Optional<InterviewSession> getSession(String conversationId) {
-        return Optional.ofNullable(sessions.get(conversationId));
+        InterviewSession session = sessions.get(conversationId);
+        if (session != null && isExpired(session, System.currentTimeMillis())) {
+            sessions.remove(conversationId, session);
+            return Optional.empty();
+        }
+        return Optional.ofNullable(session);
     }
 
     public Optional<InterviewSession> finishSession(String conversationId) {
@@ -111,6 +126,23 @@ public class MockInterviewService {
             session.finish();
         }
         return Optional.ofNullable(session);
+    }
+
+    private void evictExpiredSessions() {
+        long now = System.currentTimeMillis();
+        sessions.entrySet().removeIf(e -> isExpired(e.getValue(), now));
+        if (sessions.size() > MAX_SESSIONS) {
+            sessions.entrySet().stream()
+                    .sorted(java.util.Comparator.comparingLong(e -> e.getValue().getLastTouchedAt()))
+                    .limit(sessions.size() - MAX_SESSIONS)
+                    .map(Map.Entry::getKey)
+                    .toList()
+                    .forEach(sessions::remove);
+        }
+    }
+
+    private boolean isExpired(InterviewSession session, long now) {
+        return now - session.getLastTouchedAt() > SESSION_TTL_MS;
     }
 
     public Map<String, Object> getStatusView(String conversationId) {

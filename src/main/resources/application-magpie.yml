@@ -1,9 +1,10 @@
 # 可选本地 OpenAI 兼容网关配置（例如 Ollama / vLLM / OneAPI）：--spring.profiles.active=magpie
 # 通过环境变量 LOCAL_GATEWAY_URL / LOCAL_GATEWAY_API_KEY / LOCAL_GATEWAY_MODEL 覆盖
+# 注意：Spring AI 1.0 会自动追加 /v1/chat/completions，base-url 末尾不要加 /v1
 spring:
   ai:
     openai:
-      base-url: ${LOCAL_GATEWAY_URL:http://127.0.0.1:11434/v1}
+      base-url: ${LOCAL_GATEWAY_URL:http://127.0.0.1:11434}
       api-key: ${LOCAL_GATEWAY_API_KEY:local-dev}
       chat:
         options:

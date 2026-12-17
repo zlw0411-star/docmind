@@ -90,4 +90,33 @@ class CareerAgentTest {
         assertTrue(matchText.contains("Docker"));
         assertEquals(List.of("tool_start:analyzeJdMatch", "tool_end:analyzeJdMatch"), events);
     }
+
+    @Test
+    void resumeStoreAndDocumentStoreShouldIsolateSessionsAndRemoveDeletedChunks(@TempDir Path tempDir) {
+        ResumeStore store = new ResumeStore(tempDir);
+        ResumeRecord aliceResume = store.saveResume("sess-alice01", "alice.md", "Alice 掌握 Rust 与 Kubernetes", 1);
+        store.saveTargetJd("sess-alice01", "Rust 工程师", "要求 Rust 和 Kubernetes");
+        store.saveResume("sess-bob0001", "bob.md", "Bob 掌握 Java 与 Spring AI", 1);
+
+        assertEquals(1, store.listResumes("sess-alice01").size());
+        assertEquals("alice.md", store.listResumes("sess-alice01").get(0).filename());
+        assertTrue(store.getResume("sess-bob0001", aliceResume.id()).isEmpty());
+        assertTrue(store.getTargetJd("sess-bob0001").isEmpty());
+
+        DocumentStore docStore = new DocumentStore(tempDir.resolve("docs.json"));
+        docStore.addAll(List.of(
+                new org.springframework.ai.document.Document("id-alice-1", "Alice Rust Kubernetes",
+                        java.util.Map.of("source", "alice.md", "owner", "sess-alice01")),
+                new org.springframework.ai.document.Document("id-bob-1", "Bob Java Spring AI",
+                        java.util.Map.of("source", "bob.md", "owner", "sess-bob0001"))
+        ));
+
+        assertEquals(1, docStore.search("Rust", 5, "sess-alice01").size());
+        assertTrue(docStore.search("Rust", 5, "sess-bob0001").isEmpty());
+
+        List<String> removedIds = docStore.removeBySource("sess-alice01", "alice.md");
+        assertEquals(List.of("id-alice-1"), removedIds);
+        assertTrue(docStore.search("Rust", 5, "sess-alice01").isEmpty());
+        assertEquals(1, docStore.size());
+    }
 }

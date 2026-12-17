@@ -21,6 +21,7 @@ public class CareerAgentTools {
         void onEvent(String type, String toolName, String argsSummary, String resultSummary, long durationMs);
     }
 
+    private final String ownerId;
     private final String conversationId;
     private final String activeResumeId;
     private final ResumeStore resumeStore;
@@ -36,6 +37,19 @@ public class CareerAgentTools {
                             RetrievalService retrievalService,
                             MockInterviewService mockInterviewService,
                             ToolEventListener listener) {
+        this(ResumeStore.DEFAULT_OWNER, conversationId, activeResumeId, resumeStore,
+                jdMatchService, retrievalService, mockInterviewService, listener);
+    }
+
+    public CareerAgentTools(String ownerId,
+                            String conversationId,
+                            String activeResumeId,
+                            ResumeStore resumeStore,
+                            JdMatchService jdMatchService,
+                            RetrievalService retrievalService,
+                            MockInterviewService mockInterviewService,
+                            ToolEventListener listener) {
+        this.ownerId = ResumeStore.normalizeOwner(ownerId);
         this.conversationId = conversationId;
         this.activeResumeId = activeResumeId;
         this.resumeStore = resumeStore;
@@ -48,7 +62,7 @@ public class CareerAgentTools {
     @Tool(description = "列出用户已上传的所有简历（包含ID、文件名、字数、上传时间）")
     public String listResumes() {
         return runTool("listResumes", "", () -> {
-            List<ResumeRecord> list = resumeStore.listResumes();
+            List<ResumeRecord> list = resumeStore.listResumes(ownerId);
             if (list.isEmpty()) {
                 return "当前尚未上传任何简历。";
             }
@@ -64,7 +78,7 @@ public class CareerAgentTools {
             @ToolParam(description = "简历ID，可为空字符串表示读取当前选中简历", required = false) String resumeId) {
         String resolvedId = (resumeId == null || resumeId.isBlank()) ? activeResumeId : resumeId;
         return runTool("getResumeContent", "resumeId=" + (resolvedId == null ? "latest" : resolvedId), () -> {
-            Optional<ResumeRecord> opt = resumeStore.getResume(resolvedId);
+            Optional<ResumeRecord> opt = resumeStore.getResume(ownerId, resolvedId);
             if (opt.isEmpty()) {
                 return "未找到简历，请提醒用户先在左侧上传简历（支持 PDF/DOCX/TXT/MD）。";
             }
@@ -80,7 +94,7 @@ public class CareerAgentTools {
 
     @Tool(description = "读取用户保存的目标岗位 JD（岗位名称与岗位要求）")
     public String getTargetJd() {
-        return runTool("getTargetJd", "", () -> resumeStore.getTargetJd()
+        return runTool("getTargetJd", "", () -> resumeStore.getTargetJd(ownerId)
                 .map(jd -> String.format("【目标岗位】%s\n【更新时间】%s\n【岗位要求】\n%s",
                         jd.title(), jd.updatedAt(), jd.content()))
                 .orElse("用户尚未保存目标岗位 JD，可提醒用户在左侧填写并保存目标岗位 JD。"));
@@ -91,11 +105,11 @@ public class CareerAgentTools {
             @ToolParam(description = "简历ID，可为空表示当前选中简历", required = false) String resumeId) {
         String resolvedId = (resumeId == null || resumeId.isBlank()) ? activeResumeId : resumeId;
         return runTool("analyzeJdMatch", "resumeId=" + (resolvedId == null ? "latest" : resolvedId), () -> {
-            Optional<ResumeRecord> rOpt = resumeStore.getResume(resolvedId);
+            Optional<ResumeRecord> rOpt = resumeStore.getResume(ownerId, resolvedId);
             if (rOpt.isEmpty()) {
                 return "无法匹配：尚未上传简历。";
             }
-            Optional<TargetJd> jdOpt = resumeStore.getTargetJd();
+            Optional<TargetJd> jdOpt = resumeStore.getTargetJd(ownerId);
             if (jdOpt.isEmpty()) {
                 return "无法匹配：尚未保存目标岗位 JD。";
             }
@@ -116,7 +130,7 @@ public class CareerAgentTools {
     public String searchKnowledgeBase(
             @ToolParam(description = "检索查询词，建议提炼关键技术名词或问题") String query) {
         return runTool("searchKnowledgeBase", "query=" + query, () -> {
-            List<Document> docs = retrievalService.retrieve(query);
+            List<Document> docs = retrievalService.retrieve(query, ownerId);
             if (docs.isEmpty()) {
                 return "知识库中未检索到相关内容。";
             }

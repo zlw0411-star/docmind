@@ -1000,6 +1000,21 @@
     let activeResumeId = '';
     let streaming = false;
     const historyTranscript = [];
+    const sessionId = (() => {
+        const key = 'docmind_session_id';
+        let sid = localStorage.getItem(key);
+        if (!sid || !/^[A-Za-z0-9_-]{8,64}$/.test(sid)) {
+            sid = 'sess-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+            localStorage.setItem(key, sid);
+        }
+        return sid;
+    })();
+
+    function apiFetch(url, options = {}) {
+        const headers = new Headers(options.headers || {});
+        headers.set('X-DocMind-Session', sessionId);
+        return fetch(url, { ...options, headers });
+    }
 
     window.addEventListener('DOMContentLoaded', async () => {
         initDropzone();
@@ -1040,7 +1055,7 @@
     async function loadDemo() {
         try {
             toast('正在载入示例简历与目标 JD...');
-            const res = await fetch('/api/demo/load', { method: 'POST' });
+            const res = await apiFetch('/api/demo/load', { method: 'POST' });
             if (!res.ok) throw new Error(await res.text());
             const data = await res.json();
             activeResumeId = data.resume.id;
@@ -1054,7 +1069,7 @@
 
     async function loadResumes() {
         try {
-            const res = await fetch('/api/resumes');
+            const res = await apiFetch('/api/resumes');
             if (!res.ok) return;
             const list = await res.json();
             document.getElementById('resumeCount').textContent = `${list.length} 份`;
@@ -1096,7 +1111,7 @@
         try {
             const fd = new FormData();
             fd.append('file', file);
-            const res = await fetch('/api/resumes/upload', { method: 'POST', body: fd });
+            const res = await apiFetch('/api/resumes/upload', { method: 'POST', body: fd });
             if (!res.ok) throw new Error(await res.text());
             const r = await res.json();
             activeResumeId = r.id;
@@ -1110,7 +1125,7 @@
     }
 
     async function deleteResume(id) {
-        await fetch('/api/resumes/' + encodeURIComponent(id), { method: 'DELETE' });
+        await apiFetch('/api/resumes/' + encodeURIComponent(id), { method: 'DELETE' });
         if (activeResumeId === id) activeResumeId = '';
         await loadResumes();
         refreshMatchBadge();
@@ -1119,7 +1134,7 @@
 
     async function loadJd() {
         try {
-            const res = await fetch('/api/jd');
+            const res = await apiFetch('/api/jd');
             if (!res.ok) return;
             const jd = await res.json();
             if (jd.exists) {
@@ -1134,7 +1149,7 @@
         const content = document.getElementById('jdContent').value.trim();
         if (!content) { toast('请先粘贴目标岗位 JD 内容', 'err'); return; }
         try {
-            const res = await fetch('/api/jd', {
+            const res = await apiFetch('/api/jd', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title, content })
@@ -1154,7 +1169,7 @@
             return;
         }
         try {
-            const res = await fetch('/api/jd/match?resumeId=' + encodeURIComponent(activeResumeId));
+            const res = await apiFetch('/api/jd/match?resumeId=' + encodeURIComponent(activeResumeId));
             if (!res.ok) { box.style.display = 'none'; return; }
             const data = await res.json();
             box.style.display = 'block';
@@ -1191,7 +1206,7 @@
         try {
             const fd = new FormData();
             fd.append('file', file);
-            const res = await fetch('/api/ingest', { method: 'POST', body: fd });
+            const res = await apiFetch('/api/ingest', { method: 'POST', body: fd });
             if (!res.ok) throw new Error(await res.text());
             const j = await res.json();
             document.getElementById('kbFile').value = '';
@@ -1203,7 +1218,7 @@
 
     async function refreshInterviewStatus() {
         try {
-            const res = await fetch('/api/interview/' + encodeURIComponent(convId));
+            const res = await apiFetch('/api/interview/' + encodeURIComponent(convId));
             if (!res.ok) return;
             const st = await res.json();
             const panel = document.getElementById('interviewPanel');
@@ -1266,7 +1281,7 @@
         let rawMarkdown = '';
 
         try {
-            const res = await fetch('/api/chat/stream', {
+            const res = await apiFetch('/api/chat/stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

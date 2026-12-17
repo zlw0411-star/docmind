@@ -51,16 +51,28 @@ public class RetrievalService {
     }
 
     public List<Document> retrieve(String query) {
+        return retrieve(query, null);
+    }
+
+    public List<Document> retrieve(String query, String ownerId) {
         List<Document> vectorHits;
         try {
             List<Document> found = vectorStore.similaritySearch(
                     SearchRequest.builder().query(query).topK(vectorTopK).build());
-            vectorHits = (found != null) ? found : List.of();
+            if (found == null) {
+                vectorHits = List.of();
+            } else if (ownerId == null || ownerId.isBlank()) {
+                vectorHits = found;
+            } else {
+                vectorHits = found.stream()
+                        .filter(d -> DocumentStore.matchesOwner(d, ownerId))
+                        .toList();
+            }
         } catch (Exception e) {
             log.warn("向量检索失败，降级为仅 BM25 检索: {}", e.toString());
             vectorHits = List.of();
         }
-        List<Document> bm25Hits = documentStore.search(query, bm25TopK);
+        List<Document> bm25Hits = documentStore.search(query, bm25TopK, ownerId);
 
         List<Document> fused = rrfFuse(vectorHits, bm25Hits, fusionTopK);
 

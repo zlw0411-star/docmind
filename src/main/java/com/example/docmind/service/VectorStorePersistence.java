@@ -2,7 +2,7 @@ package com.example.docmind.service;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.nio.file.StandardCopyOption;
 
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -28,7 +28,7 @@ public class VectorStorePersistence {
     }
 
     @PostConstruct
-    public void load() {
+    public synchronized void load() {
         if (vectorStore instanceof SimpleVectorStore simple && Files.exists(FILE)) {
             try {
                 simple.load(FILE.toFile());
@@ -39,12 +39,16 @@ public class VectorStorePersistence {
         }
     }
 
-    public void save() {
+    public synchronized void save() {
         if (vectorStore instanceof SimpleVectorStore simple) {
             try {
-                Files.createDirectories(FILE.getParent());
-                simple.save(FILE.toFile());
-                log.info("向量库已保存到 {}", FILE);
+                if (FILE.getParent() != null) {
+                    Files.createDirectories(FILE.getParent());
+                }
+                Path tmp = FILE.resolveSibling(FILE.getFileName() + ".tmp");
+                simple.save(tmp.toFile());
+                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING);
+                log.info("向量库已原子保存到 {}", FILE);
             } catch (Exception e) {
                 log.warn("向量库保存失败: {}", e.toString());
             }

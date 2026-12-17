@@ -5,9 +5,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.docmind.service.ResumeStore;
 import com.example.docmind.service.RetrievalService;
 import org.springframework.ai.document.Document;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,8 +28,11 @@ public class SearchController {
     }
 
     @GetMapping("/search")
-    public List<Map<String, Object>> search(@RequestParam("q") String q) {
-        List<Document> docs = retrievalService.retrieve(q);
+    public List<Map<String, Object>> search(
+            @RequestParam("q") String q,
+            @RequestHeader(value = CareerController.SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
+        List<Document> docs = retrievalService.retrieve(q, ownerId);
         List<Map<String, Object>> out = new ArrayList<>();
         for (int i = 0; i < docs.size(); i++) {
             Document d = docs.get(i);

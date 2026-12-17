@@ -1,5 +1,6 @@
 package com.example.docmind.controller;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -19,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.Disposable;
@@ -59,15 +61,20 @@ public class ChatController {
     }
 
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<ServerSentEvent<String>> stream(@RequestBody ChatRequest req) {
+    public Flux<ServerSentEvent<String>> stream(
+            @RequestBody ChatRequest req,
+            @RequestHeader(value = CareerController.SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
         String convId = (req.conversationId() == null || req.conversationId().isBlank())
                 ? "default" : req.conversationId();
         String mode = (req.mode() == null || req.mode().isBlank()) ? "chat" : req.mode();
         String userMessage = req.message() == null ? "" : req.message().trim();
 
         Sinks.Many<ServerSentEvent<String>> sink = Sinks.many().unicast().onBackpressureBuffer();
+        Sinks.EmitFailureHandler retryOnContention = Sinks.EmitFailureHandler.busyLooping(Duration.ofSeconds(2));
 
         CareerAgentTools tools = new CareerAgentTools(
+                ownerId,
                 convId,
                 req.resumeId(),
                 resumeStore,
@@ -84,7 +91,7 @@ public class ChatController {
                     if (durationMs > 0 || "tool_end".equals(type)) {
                         payload.put("durationMs", durationMs);
                     }
-                    sink.tryEmitNext(sse(type, payload));
+                    sink.emitNext(sse(type, payload), retryOnContention);
                 }
         );
 
@@ -99,16 +106,17 @@ public class ChatController {
                 .content()
                 .subscribeOn(Schedulers.boundedElastic())
                 .subscribe(
-                        token -> sink.tryEmitNext(sse("token", Map.of("text", token))),
+                        token -> sink.emitNext(sse("token", Map.of("text", token)), retryOnContention),
                         err -> {
                             log.error("Agent 流式对话出错: {}", err.toString());
-                            sink.tryEmitNext(sse("error", Map.of("message",
-                                    err.getMessage() != null ? err.getMessage() : "模型调用失败，请检查 DASHSCOPE_API_KEY 配置")));
-                            sink.tryEmitComplete();
+                            sink.emitNext(sse("error", Map.of("message",
+                                    err.getMessage() != null ? err.getMessage() : "模型调用失败，请检查 DASHSCOPE_API_KEY 配置")),
+                                    retryOnContention);
+                            sink.emitComplete(retryOnContention);
                         },
                         () -> {
-                            sink.tryEmitNext(sse("done", Map.of("conversationId", convId)));
-                            sink.tryEmitComplete();
+                            sink.emitNext(sse("done", Map.of("conversationId", convId)), retryOnContention);
+                            sink.emitComplete(retryOnContention);
                         }
                 );
 
