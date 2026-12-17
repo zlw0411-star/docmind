@@ -67,6 +67,7 @@ public class ChatController {
         String ownerId = ResumeStore.normalizeOwner(sessionId);
         String convId = (req.conversationId() == null || req.conversationId().isBlank())
                 ? "default" : req.conversationId();
+        String scopedConvId = ownerId + ":" + convId;
         String mode = (req.mode() == null || req.mode().isBlank()) ? "chat" : req.mode();
         String userMessage = req.message() == null ? "" : req.message().trim();
 
@@ -75,7 +76,7 @@ public class ChatController {
 
         CareerAgentTools tools = new CareerAgentTools(
                 ownerId,
-                convId,
+                scopedConvId,
                 req.resumeId(),
                 resumeStore,
                 jdMatchService,
@@ -95,12 +96,12 @@ public class ChatController {
                 }
         );
 
-        String systemPrompt = buildSystemPrompt(mode, convId);
+        String systemPrompt = buildSystemPrompt(mode, scopedConvId);
 
         Disposable upstream = chatClient.prompt()
                 .system(systemPrompt)
                 .user(userMessage)
-                .advisors(MessageChatMemoryAdvisor.builder(chatMemory).conversationId(convId).build())
+                .advisors(MessageChatMemoryAdvisor.builder(chatMemory).conversationId(scopedConvId).build())
                 .tools(tools)
                 .stream()
                 .content()

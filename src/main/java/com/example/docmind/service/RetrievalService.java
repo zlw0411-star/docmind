@@ -57,8 +57,14 @@ public class RetrievalService {
     public List<Document> retrieve(String query, String ownerId) {
         List<Document> vectorHits;
         try {
-            List<Document> found = vectorStore.similaritySearch(
-                    SearchRequest.builder().query(query).topK(vectorTopK).build());
+            SearchRequest.Builder reqBuilder = SearchRequest.builder()
+                    .query(query)
+                    .topK(vectorTopK);
+            if (ownerId != null && !ownerId.isBlank()) {
+                String safeOwner = ResumeStore.normalizeOwner(ownerId);
+                reqBuilder.filterExpression("owner == '" + safeOwner + "'");
+            }
+            List<Document> found = vectorStore.similaritySearch(reqBuilder.build());
             if (found == null) {
                 vectorHits = List.of();
             } else if (ownerId == null || ownerId.isBlank()) {

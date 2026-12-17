@@ -51,6 +51,17 @@ class CareerAgentTest {
     }
 
     @Test
+    void jdMatchServiceShouldNormalizeCommonSkillSynonyms() {
+        JdMatchService matcher = new JdMatchService();
+        String resume = "熟悉 K8s 容器编排、Golang 微服务、ES 全文检索与 PG 数据库。";
+        String jd = "要求掌握 Kubernetes、Go、Elasticsearch、PostgreSQL。";
+
+        JdMatchService.MatchReport report = matcher.analyze(resume, jd);
+        assertEquals(100, report.matchScore());
+        assertTrue(report.missingKeywords().isEmpty());
+    }
+
+    @Test
     void mockInterviewServiceShouldTrackRoundsAndAutoFinish() {
         MockInterviewService service = new MockInterviewService();
         service.startSession("c1", "Java 后端工程师", "r1", 2);

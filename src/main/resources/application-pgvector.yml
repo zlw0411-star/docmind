@@ -1,10 +1,11 @@
 # 使用 pgvector 时的配置：--spring.profiles.active=pgvector
 # 需要先启动 Postgres(pgvector)：docker compose up -d db
+# 支持通过 PG_HOST / PG_PORT / PG_DB / PG_USER / PG_PASSWORD 环境变量覆盖
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/docmind
-    username: postgres
-    password: postgres
+    url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DB:docmind}
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   ai:
     vectorstore:

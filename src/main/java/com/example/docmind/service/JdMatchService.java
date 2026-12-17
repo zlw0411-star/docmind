@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,10 +44,26 @@ public class JdMatchService {
             "Kubernetes", "Docker", "Linux", "CI/CD", "Jenkins", "Git", "AWS", "阿里云",
             "Prometheus", "Grafana", "链路追踪", "容器化",
             // Languages & Frontend
-            "TypeScript", "JavaScript", "Python", "Golang", "Go", "C++", "Rust",
+            "TypeScript", "JavaScript", "Python", "Go", "C++", "Rust",
             "React", "Vue", "Next.js", "Node.js", "HTML", "CSS",
             // General CS & Soft skills
             "数据结构", "算法", "计算机网络", "操作系统", "单元测试", "代码审查", "跨团队协作", "项目管理"
+    );
+
+    /** 常见技术缩写/同义词归一表（统一映射到标准词典项，避免 K8s/Kubernetes、Golang/Go 误判缺失） */
+    private static final Map<String, List<String>> SKILL_ALIASES = Map.ofEntries(
+            Map.entry("Kubernetes", List.of("Kubernetes", "K8s")),
+            Map.entry("Elasticsearch", List.of("Elasticsearch", "ES")),
+            Map.entry("PostgreSQL", List.of("PostgreSQL", "Postgres", "PG")),
+            Map.entry("Go", List.of("Go", "Golang")),
+            Map.entry("Spring Boot", List.of("Spring Boot", "SpringBoot")),
+            Map.entry("Spring Cloud", List.of("Spring Cloud", "SpringCloud")),
+            Map.entry("Spring AI", List.of("Spring AI", "SpringAI")),
+            Map.entry("Node.js", List.of("Node.js", "NodeJS")),
+            Map.entry("Vue", List.of("Vue", "Vue3", "Vue.js")),
+            Map.entry("React", List.of("React", "React.js")),
+            Map.entry("TypeScript", List.of("TypeScript", "TS")),
+            Map.entry("JavaScript", List.of("JavaScript", "JS"))
     );
 
     private static final Pattern ENGLISH_TOKEN = Pattern.compile("(?<![A-Za-z0-9_+#.-])([A-Za-z][A-Za-z0-9_+#.-]{1,24})(?![A-Za-z0-9_+#.-])");
@@ -63,7 +80,7 @@ public class JdMatchService {
         List<String> matched = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         for (String kw : jdKeywords) {
-            if (containsKeyword(resume, kw)) {
+            if (matchesSkill(resume, kw)) {
                 matched.add(kw);
             } else {
                 missing.add(kw);
@@ -84,11 +101,24 @@ public class JdMatchService {
             return found;
         }
         for (String skill : SKILL_DICTIONARY) {
-            if (containsKeyword(text, skill)) {
+            if (matchesSkill(text, skill)) {
                 found.add(skill);
             }
         }
         return found;
+    }
+
+    private boolean matchesSkill(String text, String canonicalSkill) {
+        List<String> variants = SKILL_ALIASES.get(canonicalSkill);
+        if (variants == null) {
+            return containsKeyword(text, canonicalSkill);
+        }
+        for (String variant : variants) {
+            if (containsKeyword(text, variant)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean containsKeyword(String text, String keyword) {

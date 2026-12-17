@@ -141,8 +141,11 @@ public class CareerController {
     }
 
     @GetMapping("/interview/{conversationId}")
-    public Map<String, Object> getInterviewStatus(@PathVariable String conversationId) {
-        return mockInterviewService.getStatusView(conversationId);
+    public Map<String, Object> getInterviewStatus(
+            @PathVariable String conversationId,
+            @RequestHeader(value = SESSION_HEADER, required = false) String sessionId) {
+        String ownerId = ResumeStore.normalizeOwner(sessionId);
+        return mockInterviewService.getStatusView(ownerId + ":" + conversationId);
     }
 
     /**

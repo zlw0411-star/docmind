@@ -90,4 +90,20 @@ class RetrievalAndStoreTest {
         assertFalse(results.isEmpty());
         assertTrue(results.get(0).getText().contains("600元"));
     }
+
+    @Test
+    void retrievalServiceShouldPushDownOwnerFilterExpressionToVectorStore(@TempDir Path tempDir) {
+        DocumentStore store = new DocumentStore(tempDir.resolve("docs.json"));
+        VectorStore vectorStore = Mockito.mock(VectorStore.class);
+        org.mockito.ArgumentCaptor<SearchRequest> captor = org.mockito.ArgumentCaptor.forClass(SearchRequest.class);
+        when(vectorStore.similaritySearch(captor.capture())).thenReturn(List.of(
+                new Document("id-1", "Alice Redis 经验", Map.of("source", "alice.md", "owner", "sess-alice01"))
+        ));
+
+        RetrievalService retrievalService = new RetrievalService(vectorStore, store, new RerankClient());
+        List<Document> results = retrievalService.retrieve("Redis", "sess-alice01");
+        assertEquals(1, results.size());
+        assertTrue(captor.getValue().hasFilterExpression());
+        assertTrue(captor.getValue().getFilterExpression().toString().contains("sess-alice01"));
+    }
 }
